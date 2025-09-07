@@ -1,0 +1,508 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
+
+[System.Serializable]
+public class ExplanationData
+{
+    public string text;
+    public bool isRelevant;
+
+    public ExplanationData(string text, bool isRelevant)
+    {
+        this.text = text;
+        this.isRelevant = isRelevant;
+    }
+}
+
+public class GameManager : MonoBehaviour
+{
+
+    private List<string> explanationSelections = new();
+    private float reviewStartTime;
+
+    [Header("Panels")]
+    public GameObject scenarioReadPanel;
+    public GameObject scenarioPlayPanel;
+    public GameObject scenarioExplanationPanel;
+    public GameObject reviewPanel;
+    public GameObject feedbackPanel;
+
+    [Header("UI Elements")]
+    public TMP_Text scenarioText;
+    public TMP_Text timerText;
+    public GameObject timerTextObject;
+    public TMP_Text usedPointsText;
+    public TMP_Text savedPointsText;
+    public TMP_Text feedbackText;
+    public Button nextButtonExplanation;
+    public Button finalSubmitButton;
+    public Button nextScenarioButton;
+
+    [Header("Base Selection Buttons")]
+    public Button humint1ptButton;
+    public Button humint2ptButton;
+    public Button humint0ptButton;
+    public Button osint1ptButton;
+    public Button osint2ptButton;
+    public Button osint0ptButton;
+    public Button sigint1ptButton;
+    public Button sigint2ptButton;
+    public Button sigint0ptButton;
+
+    [Header("Explanation Tiles")]
+    public SelectableTile sendTile1_1pt;
+    public SelectableTile sendTile1_2pt;
+    public SelectableTile sendTile2_1pt;
+    public SelectableTile sendTile2_2pt;
+    public SelectableTile sendTile3_1pt;
+    public SelectableTile sendTile3_2pt;
+
+    [Header("Review Tiles")]
+    public SelectableTile reviewTile1_1pt;
+    public SelectableTile reviewTile1_2pt;
+    public SelectableTile reviewTile2_1pt;
+    public SelectableTile reviewTile2_2pt;
+    public SelectableTile reviewTile3_1pt;
+    public SelectableTile reviewTile3_2pt;
+
+    private string[] scenarios = new string[]
+    {
+        "Scenario 1: ISIS leadership change.",
+        "Scenario 2: Cyber threat from China.",
+        "Scenario 3: Military build-up observed.",
+        "Scenario 4: Leadership health rumors.",
+        "Scenario 5: Border infiltration reported.",
+        "Scenario 6: Smuggling ring exposed.",
+        "Scenario 7: Missing diplomat investigation.",
+        "Scenario 8: Cybersecurity breach update.",
+        "Scenario 9: Coup rumors surface.",
+        "Scenario 10: Supply chain disruption.",
+        "Scenario 11: Arms deal in progress.",
+        "Scenario 12: New rebel leader identified.",
+        "Scenario 13: Military training footage leaks.",
+        "Scenario 14: Naval fleet position revealed.",
+        "Scenario 15: Bioweapon lab intercepted.",
+        "Scenario 16: Classified email exposed.",
+        "Scenario 17: Political unrest confirmed.",
+        "Scenario 18: Drone strike evidence.",
+        "Scenario 19: Smuggled weapons caught.",
+        "Scenario 20: Unrest at border camps.",
+        "Scenario 21: Sudden blackout investigated.",
+        "Scenario 22: Officer recruitment strategy.",
+        "Scenario 23: Missing plane found.",
+        "Scenario 24: Propaganda machine caught.",
+        "Scenario 25: Cyber-attack on network.",
+        "Scenario 26: Asset communication error.",
+        "Scenario 27: GPS interference logged.",
+        "Scenario 28: Convoy disguise tactic.",
+        "Scenario 29: Counterfeiting ring mapped.",
+        "Scenario 30: Private base discovered.",
+        "Scenario 31: Emergency evacuation triggered.",
+        "Scenario 32: Threat level raised.",
+        "Scenario 33: Key intel dropped anonymously.",
+        "Scenario 34: Economic sabotage detected.",
+        "Scenario 35: Civilian riot suppressed.",
+        "Scenario 36: Border drone surveillance.",
+        "Scenario 37: Nuclear intel leaked.",
+        "Scenario 38: Secret operation aired.",
+        "Scenario 39: Major hack traced.",
+        "Scenario 40: Field report misfiled."
+    };
+
+    private List<Dictionary<string, ExplanationData>> scenarioExplanations = new List<Dictionary<string, ExplanationData>>();
+    private Dictionary<SelectableTile, ExplanationData> tileDataMap = new Dictionary<SelectableTile, ExplanationData>();
+
+    private Dictionary<(int, int), string> feedbackMessages = new Dictionary<(int, int), string>()
+    {
+        { (3, 0), "The intelligence changed my mind on the certainty of the intelligence judgment." },
+        { (3, 1), "Your intelligence helped me better understand the intelligence judgment." },
+        { (3, 2), "Your intelligence was read with interest." },
+        { (3, 3), "I appreciate your intelligence report." },
+        { (2, 0), "Thank you." },
+        { (2, 1), "Your intelligence was reviewed." },
+        { (2, 2), "Your report was seen." },
+        { (2, 3), "Objective is still unclear." },
+        { (1, 0), "I need more information." },
+        { (1, 1), "Intelligence was not enough." },
+        { (1, 2), "I need more information." },
+        { (1, 3), "The intelligence was mostly irrelevant." },
+        { (0, 0), "You haven't provided any intelligence." },
+        { (0, 1), "The intelligence gathered was of limited value." },
+        { (0, 2), "The intelligence was largely unhelpful." },
+        { (0, 3), "This intelligence was a waste of time and resources." }
+    };
+
+    private int currentScenarioIndex = 0;
+    private int scenarioNumber = 1;
+    private float totalTime = 180f;
+    private float timeRemaining;
+    private bool isTimerRunning = false;
+    private float scenarioStartTime;
+    private int[] selectedPoints = new int[3] { -1, -1, -1 }; // Initialize with -1 to indicate no selection
+    private string csvFilePath;
+
+    void Start()
+    {
+        timerTextObject.SetActive(false);
+        scenarioText.text = scenarios[currentScenarioIndex];
+        scenarioReadPanel.SetActive(true);
+        scenarioPlayPanel.SetActive(false);
+        scenarioExplanationPanel.SetActive(false);
+        reviewPanel.SetActive(false);
+        feedbackPanel.SetActive(false);
+
+        humint1ptButton.onClick.AddListener(() => SelectOption(0, 1));
+        humint2ptButton.onClick.AddListener(() => SelectOption(0, 2));
+        if (humint0ptButton != null)
+            humint0ptButton.onClick.AddListener(() => SelectOption(0, 0));
+        osint1ptButton.onClick.AddListener(() => SelectOption(1, 1));
+        osint2ptButton.onClick.AddListener(() => SelectOption(1, 2));
+        if (osint0ptButton != null)
+            osint0ptButton.onClick.AddListener(() => SelectOption(1, 0));
+        sigint1ptButton.onClick.AddListener(() => SelectOption(2, 1));
+        sigint2ptButton.onClick.AddListener(() => SelectOption(2, 2));
+        if (sigint0ptButton != null)
+            sigint0ptButton.onClick.AddListener(() => SelectOption(2, 0));
+        nextButtonExplanation.onClick.AddListener(OnNextExplanation);
+        finalSubmitButton.onClick.AddListener(OnFinalSubmit);
+        nextScenarioButton.onClick.AddListener(LoadNextScenario);
+
+
+        // Scenario 1
+        scenarioExplanations.Add(new Dictionary<string, ExplanationData> {
+            { "1_1", new ExplanationData("HUMINT source A reported unusual activity.", true) },
+            { "1_2", new ExplanationData("HUMINT agent overheard unrelated conversation.", false) },
+            { "2_1", new ExplanationData("OSINT article confirms troop presence.", true) },
+            { "2_2", new ExplanationData("Blog post speculates without evidence.", false) },
+            { "3_1", new ExplanationData("SIGINT capture confirms plan.", true) },
+            { "3_2", new ExplanationData("Outdated SIGINT data.", false) },
+        });
+
+        // Scenario 2
+        scenarioExplanations.Add(new Dictionary<string, ExplanationData> {
+            { "1_1", new ExplanationData("Insider reported cyber breach plans.", true) },
+            { "1_2", new ExplanationData("Chat log shows game discussion.", false) },
+            { "2_1", new ExplanationData("News confirms attack location.", true) },
+            { "2_2", new ExplanationData("Satirical news article.", false) },
+            { "3_1", new ExplanationData("Intercepted code indicates virus.", true) },
+            { "3_2", new ExplanationData("Misleading string in email.", false) },
+        });
+
+        // Scenario 3
+        scenarioExplanations.Add(new Dictionary<string, ExplanationData> {
+            { "1_1", new ExplanationData("Confidential tip from local.", true) },
+            { "1_2", new ExplanationData("Old police report.", false) },
+            { "2_1", new ExplanationData("Forum leaked accurate info.", true) },
+            { "2_2", new ExplanationData("Unverified user claim.", false) },
+            { "3_1", new ExplanationData("Radio intercept from target.", true) },
+            { "3_2", new ExplanationData("Audio too distorted.", false) },
+        });
+
+        // Scenario 4
+        scenarioExplanations.Add(new Dictionary<string, ExplanationData> {
+            { "1_1", new ExplanationData("Agent confirms document authenticity.", true) },
+            { "1_2", new ExplanationData("Duplicate file already archived.", false) },
+            { "2_1", new ExplanationData("Public tweet from official.", true) },
+            { "2_2", new ExplanationData("Screenshot without source.", false) },
+            { "3_1", new ExplanationData("Encrypted call logs matched pattern.", true) },
+            { "3_2", new ExplanationData("Random audio noise.", false) },
+        });
+
+        // Add more scenarios as needed...
+
+        string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+        csvFilePath = Path.Combine(Application.persistentDataPath, $"Participant_{timestamp}.csv");
+        File.WriteAllText(csvFilePath, "ScenarioNumber,ScenarioText,Explanation_Selected,Explanation_TimeStamp,Review_Selected,Review_TimeTaken,UsedPoints,SavedPoints,TotalTimeTaken,CompletionTimeStamp,FeedbackGiven\n");
+    }
+
+    void Update()
+    {
+        if (isTimerRunning)
+        {
+            timeRemaining -= Time.deltaTime;
+            if (timeRemaining <= 0)
+            {
+                timeRemaining = 0;
+                isTimerRunning = false;
+                ShowExplanations();
+            }
+            UpdateTimerUI();
+        }
+    }
+
+    void UpdateTimerUI()
+    {
+        int minutes = Mathf.FloorToInt(timeRemaining / 60);
+        int seconds = Mathf.FloorToInt(timeRemaining % 60);
+        timerText.text = $"Time: {minutes}:{seconds:D2}";
+    }
+
+    public void OnNextScenario()
+    {
+        scenarioReadPanel.SetActive(false);
+        scenarioPlayPanel.SetActive(true);
+        timerTextObject.SetActive(true);
+        scenarioStartTime = Time.time;
+        StartTimer();
+    }
+
+    void StartTimer()
+    {
+        timeRemaining = totalTime;
+        isTimerRunning = true;
+        UpdatePointsUI();
+    }
+
+    void SelectOption(int baseIndex, int points)
+    {
+        selectedPoints[baseIndex] = points;
+        UpdatePointsUI();
+
+        // Check if all three categories have been selected (including 0pt options)
+        if (selectedPoints[0] != -1 && selectedPoints[1] != -1 && selectedPoints[2] != -1)
+        {
+            ShowExplanations();
+        }
+    }
+
+    // Fixed method to properly calculate points when using 0pt buttons
+    void UpdatePointsUI()
+    {
+        // Calculate used points, treating -1 (unselected) as 0
+        int used = 0;
+        for (int i = 0; i < selectedPoints.Length; i++)
+        {
+            // Only add points if a selection has been made (not -1)
+            if (selectedPoints[i] >= 0)
+            {
+                used += selectedPoints[i];
+            }
+        }
+        
+        int saved = 6 - used;
+        usedPointsText.text = $"Used: {used} / 6";
+        savedPointsText.text = $"Saved: {saved} / 6";
+    }
+
+    void ResetAllTiles()
+    {
+        tileDataMap.Clear();
+        SelectableTile[] tiles = {
+            sendTile1_1pt, sendTile1_2pt, sendTile2_1pt, sendTile2_2pt, sendTile3_1pt, sendTile3_2pt,
+            reviewTile1_1pt, reviewTile1_2pt, reviewTile2_1pt, reviewTile2_2pt, reviewTile3_1pt, reviewTile3_2pt
+        };
+
+        foreach (var tile in tiles)
+        {
+            tile.SetSelected(false);
+            tile.gameObject.SetActive(false);
+        }
+    }
+
+    void ShowExplanations()
+    {
+        scenarioPlayPanel.SetActive(false);
+        scenarioExplanationPanel.SetActive(true);
+        ResetAllTiles();
+
+        // Make sure we don't try to access a scenario that doesn't exist
+        if (currentScenarioIndex < 0 || currentScenarioIndex >= scenarioExplanations.Count)
+        {
+            Debug.LogError($"Invalid scenario index: {currentScenarioIndex}. Total scenarios: {scenarioExplanations.Count}");
+            return;
+        }
+
+        var currentMap = scenarioExplanations[currentScenarioIndex];
+
+        ShowTilesForBase(0, sendTile1_1pt, sendTile1_2pt, "1_1", "1_2", currentMap);
+        ShowTilesForBase(1, sendTile2_1pt, sendTile2_2pt, "2_1", "2_2", currentMap);
+        ShowTilesForBase(2, sendTile3_1pt, sendTile3_2pt, "3_1", "3_2", currentMap);
+    }
+
+    void ShowTilesForBase(int baseIndex, SelectableTile tile1, SelectableTile tile2, string key1, string key2, Dictionary<string, ExplanationData> map)
+    {
+        int points = selectedPoints[baseIndex];
+        
+        // Safety check for null or missing keys
+        if (!map.ContainsKey(key1) || !map.ContainsKey(key2))
+        {
+            Debug.LogError($"Missing keys for scenario {currentScenarioIndex}, base {baseIndex}: {key1}, {key2}");
+            tile1.gameObject.SetActive(false);
+            tile2.gameObject.SetActive(false);
+            return;
+        }
+        
+        if (points == 1)
+        {
+            SelectableTile chosen = UnityEngine.Random.value < 0.5f ? tile1 : tile2;
+            string key = chosen == tile1 ? key1 : key2;
+
+            chosen.SetText(map[key].text);
+            chosen.gameObject.SetActive(true);
+            tileDataMap[chosen] = map[key];
+        }
+        else if (points == 2)
+        {
+            tile1.SetText(map[key1].text);
+            tile2.SetText(map[key2].text);
+            tile1.gameObject.SetActive(true);
+            tile2.gameObject.SetActive(true);
+            tileDataMap[tile1] = map[key1];
+            tileDataMap[tile2] = map[key2];
+        }
+        else if (points == 0)
+        {
+            // When 0pt is selected, no tiles are shown for this base question
+            tile1.gameObject.SetActive(false);
+            tile2.gameObject.SetActive(false);
+        }
+        else
+        {
+            // Default case for uninitialized selections (-1)
+            tile1.gameObject.SetActive(false);
+            tile2.gameObject.SetActive(false);
+        }
+    }
+
+    public void OnNextExplanation()
+    {
+        scenarioExplanationPanel.SetActive(false);
+        reviewPanel.SetActive(true);
+
+        explanationSelections.Clear();
+
+        foreach (var tile in tileDataMap.Keys)
+        {
+            if (tile.gameObject.activeSelf && tile.IsSelected())
+            {
+                explanationSelections.Add(tile.GetText());
+            }
+        }
+
+        SyncReviewTile(sendTile1_1pt, reviewTile1_1pt);
+        SyncReviewTile(sendTile1_2pt, reviewTile1_2pt);
+        SyncReviewTile(sendTile2_1pt, reviewTile2_1pt);
+        SyncReviewTile(sendTile2_2pt, reviewTile2_2pt);
+        SyncReviewTile(sendTile3_1pt, reviewTile3_1pt);
+        SyncReviewTile(sendTile3_2pt, reviewTile3_2pt);
+
+        reviewStartTime = Time.time; // Start timing review
+    }
+    
+    void SyncReviewTile(SelectableTile sourceTile, SelectableTile reviewTile)
+    {
+        if (sourceTile.gameObject.activeSelf)
+        {
+            reviewTile.SetText(sourceTile.GetText());
+            reviewTile.SetSelected(sourceTile.IsSelected());
+            reviewTile.gameObject.SetActive(true);
+            tileDataMap[reviewTile] = tileDataMap[sourceTile];
+        }
+        else
+        {
+            reviewTile.gameObject.SetActive(false);
+        }
+    }
+
+    void OnFinalSubmit()
+    {
+        isTimerRunning = false;
+        timerTextObject.SetActive(false);
+        reviewPanel.SetActive(false);
+
+        float scenarioEndTime = Time.time;
+        float totalTimeTaken = scenarioEndTime - scenarioStartTime;
+
+        // Calculate points properly for 0pt options
+        int used = 0;
+        for (int i = 0; i < selectedPoints.Length; i++)
+        {
+            if (selectedPoints[i] >= 0)
+            {
+                used += selectedPoints[i];
+            }
+        }
+        int saved = 6 - used;
+
+        List<string> explanationSelections = new();
+        List<string> reviewSelections = new();
+        int relevant = 0, irrelevant = 0;
+
+        float reviewTimeTaken = Time.time - reviewStartTime;
+
+        foreach (var tile in tileDataMap.Keys)
+        {
+            if (tile.IsSelected())
+            {
+                if (tile.transform.parent.name.Contains("sendTile"))  // Explanation panel
+                    explanationSelections.Add(tile.GetText());
+
+                if (tile.transform.parent.name.Contains("reviewTile"))  // Review panel
+                    reviewSelections.Add(tile.GetText());
+
+                if (tileDataMap[tile].isRelevant) relevant++;
+                else irrelevant++;
+            }
+        }
+
+        int cappedRelevant = Mathf.Clamp(relevant, 0, 3);
+        int cappedIrrelevant = Mathf.Clamp(irrelevant, 0, 3);
+
+        string feedback = feedbackMessages.TryGetValue((cappedRelevant, cappedIrrelevant), out var msg)
+            ? msg
+            : "Your report has been received.";
+
+        string timestamp = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+        TimeSpan totalSpan = TimeSpan.FromSeconds(totalTimeTaken);
+        string totalTimeFormatted = string.Format("{0:D2}:{1:D2}.{2:D3}",
+            totalSpan.Minutes, totalSpan.Seconds, totalSpan.Milliseconds);
+
+        string explanationTimeLeft = string.Format("{0:D2}:{1:D2}",
+            Mathf.FloorToInt(timeRemaining / 60), Mathf.FloorToInt(timeRemaining % 60));
+
+        string row = $"{scenarioNumber},\"{scenarios[currentScenarioIndex]}\",\"{string.Join(" | ", explanationSelections)}\"," +
+                     $"\"{explanationTimeLeft}\",\"{string.Join(" | ", reviewSelections)}\"," +
+                     $"{reviewTimeTaken:F2},{used},{saved},\"{totalTimeFormatted}\",\"{timestamp}\",\"{feedback}\"";
+
+        File.AppendAllText(csvFilePath, row + "\n");
+
+        scenarioNumber++;
+
+        feedbackPanel.SetActive(true);
+        feedbackText.text = feedback;
+    }
+
+    void LoadNextScenario()
+    {
+        feedbackPanel.SetActive(false);
+        timerTextObject.SetActive(false);
+
+        currentScenarioIndex++;
+        if (currentScenarioIndex < scenarios.Length)
+        {
+            scenarioText.text = scenarios[currentScenarioIndex];
+            ResetAll();
+            scenarioReadPanel.SetActive(true);
+        }
+        else
+        {
+            Debug.Log("All scenarios complete.");
+        }
+    }
+
+    void ResetAll()
+    {
+        // Initialize with -1 to indicate no selection has been made
+        selectedPoints = new int[3] { -1, -1, -1 };
+        ResetAllTiles();
+        scenarioPlayPanel.SetActive(false);
+        scenarioExplanationPanel.SetActive(false);
+        reviewPanel.SetActive(false);
+        feedbackPanel.SetActive(false);
+    }
+}
