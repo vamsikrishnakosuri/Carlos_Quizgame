@@ -7,6 +7,34 @@ using UnityEngine.UI;
 using TMPro;
 using System.Runtime.Serialization.Formatters.Binary;
 
+/* ============================================================================
+ * CARLOS QUIZ GAME - THREE PHASE FEEDBACK SYSTEM
+ * ============================================================================
+ * 
+ * This game has 39 scenarios divided into THREE PHASES:
+ * 
+ * CONTROL PHASE (Scenarios 1-13):
+ *   - Uses generic feedback based on relevant/irrelevant intelligence selected
+ *   - Edit feedback in the "CONTROL PHASE FEEDBACK" section below
+ * 
+ * EXPERIMENTAL PHASE 1 (Scenarios 14-26):
+ *   - Uses custom per-scenario feedback with decision context
+ *   - Each scenario has unique feedback describing the decision maker's choice
+ *   - Edit feedback in the "EXPERIMENTAL PHASE 1 FEEDBACK" section below
+ * 
+ * EXPERIMENTAL PHASE 2 (Scenarios 27-39):
+ *   - Same as Control Phase (generic feedback)
+ *   - Uses the same "CONTROL PHASE FEEDBACK" section
+ * 
+ * TO EDIT SETTINGS:
+ *   1. Timer: Change 'totalTime' variable (line ~171)
+ *   2. Phase boundaries: Change 'controlPhaseEnd' and 'experimentalPhase1End' (lines ~174-175)
+ *   3. Control Phase feedback: Edit 'controlPhaseFeedback' dictionary (lines ~183-201)
+ *   4. Experimental Phase 1 feedback: Edit each scenario in 'experimentalPhase1Feedback' (lines ~207-299)
+ * 
+ * ============================================================================
+ */
+
 [System.Serializable]
 public class ExplanationData
 {
@@ -20,16 +48,28 @@ public class ExplanationData
     }
 }
 
+[System.Serializable]
+public class ExperimentalFeedback
+{
+    public string decisionContext;
+    public string highConfidenceFeedback;
+    public string lowConfidenceFeedback;
+
+    public ExperimentalFeedback(string decisionContext, string highConfidenceFeedback, string lowConfidenceFeedback)
+    {
+        this.decisionContext = decisionContext;
+        this.highConfidenceFeedback = highConfidenceFeedback;
+        this.lowConfidenceFeedback = lowConfidenceFeedback;
+    }
+}
+
 public class GameManager : MonoBehaviour
 {
-    // Participant ID for CSV naming - automatically generated
     [Header("Participant Information")]
     private string participantID = "";
     
-    // Generate unique participant numbers using PlayerPrefs to persist between game sessions
     private string participantNumber = "";
     
-    // Save game data path
     private string saveGamePath;
     
     [Serializable]
@@ -53,42 +93,42 @@ public class GameManager : MonoBehaviour
     public Canvas canvas;
 
     [Header("Panels")]
-    public GameObject welcomePanel;   // New welcome panel at game start
+    public GameObject welcomePanel;
     public GameObject scenarioReadPanel;
     public GameObject scenarioPlayPanel;
     public GameObject scenarioExplanationPanel;
     public GameObject reviewPanel;
-    public GameObject waitingPanel;   // Waiting panel for the "Waiting for Decision Maker" message
+    public GameObject waitingPanel;
     public GameObject feedbackPanel;
-    public GameObject dmSpeakPanel;   // Special panel shown after 20 scenarios
-    public GameObject thankYouPanel; // Panel for thank you message after all scenarios
-    private GameObject completionPanel; // Reference to completion panel (created at runtime)
+    public GameObject dmSpeakPanel;
+    public GameObject thankYouPanel;
+    private GameObject completionPanel;
 
     [Header("UI Elements")]
-    public TMP_Text welcomeMessageText; // Text for welcome message
-    public TMP_Text waitingMessageText; // Text for waiting message
-    public TMP_Text dmSpeakMessageText; // Text for DM speak message after 21 scenarios
-    public TMP_Text dmSpeakSelectionSummaryText; // Text to show user's selections
+    public TMP_Text welcomeMessageText;
+    public TMP_Text waitingMessageText;
+    public TMP_Text dmSpeakMessageText;
+    public TMP_Text dmSpeakSelectionSummaryText;
     public TMP_Text dmSpeakPreviousSelectionText;
-    public Image dmSpeakIcon;         // Icon for DM speak animation
-    public Sprite[] dmSpeakAnimationFrames; // Sprite frames for GIF-like animation
-    public Button startButton;        // Button to start the quiz
-    public Button quitButton;         // Button to quit the application
-    public Button scenarioQuitButton;  // Quit button on scenario read panel
+    public Image dmSpeakIcon;
+    public Sprite[] dmSpeakAnimationFrames;
+    public Button startButton;
+    public Button quitButton;
+    public Button scenarioQuitButton;
     public TMP_Text scenarioText;
     public TMP_Text timerText;
     public GameObject timerTextObject;
     public TMP_Text usedPointsText;
     public TMP_Text savedPointsText;
-    public TMP_Text totalSavedPointsText; // Text field for total saved points during game
+    public TMP_Text totalSavedPointsText;
     public TMP_Text feedbackText;
     public Button nextButtonExplanation;
     public Button finalSubmitButton;
     public Button nextScenarioButton;
-    public TMP_Text thankYouMessageText; // Text for thank you message
-    public TMP_Text finalScoreText; // Text for final score display
-    public Button openDataFolderButton; // Button to open the data folder
-    public Button dmSpeakNextButton; // Next button in the DM speak panel
+    public TMP_Text thankYouMessageText;
+    public TMP_Text finalScoreText;
+    public Button openDataFolderButton;
+    public Button dmSpeakNextButton;
 
     [Header("Base Selection Buttons")]
     public Button humint1ptButton;
@@ -117,7 +157,6 @@ public class GameManager : MonoBehaviour
     public SelectableTile reviewTile3_1pt;
     public SelectableTile reviewTile3_2pt;
 
-    // Scenarios list with real intelligence judgments
     private string[] scenarios = new string[]
     {
        "We assess that non-state actors are actively acquiring and weaponizing drones, posing a significant threat to civilian and military targets. The proliferation of these weaponized drones could lead to increased terrorist attacks and destabilize regional security.",
@@ -167,7 +206,24 @@ public class GameManager : MonoBehaviour
     private List<Dictionary<string, ExplanationData>> scenarioExplanations = new List<Dictionary<string, ExplanationData>>();
     private Dictionary<SelectableTile, ExplanationData> tileDataMap = new Dictionary<SelectableTile, ExplanationData>();
 
-    private Dictionary<(int, int), string> feedbackMessages = new Dictionary<(int, int), string>()
+    // ============================================================================
+    // EDIT THESE SETTINGS 
+    // ============================================================================
+    
+    // TIMER SETTING: Change how many seconds each scenario lasts
+    private float totalTime = 180f; // Example: 180 = 3 minutes, 300 = 5 minutes, 120 = 2 minutes
+    
+    // PHASE BOUNDARIES: Set how many scenarios in each phase (Total should = 39)
+    private int controlPhaseEnd = 13;           // Control Phase: Scenarios 1-13 (Generic feedback)
+    private int experimentalPhase1End = 26;     // Experimental Phase 1: Scenarios 14-26 (Custom per-scenario feedback)
+    // Experimental Phase 2: Scenarios 27-39 (Same as Control Phase)
+    
+    // ============================================================================
+    // CONTROL PHASE FEEDBACK (Scenarios 1-13 and 27-39)
+    // Generic feedback based on relevant/irrelevant selections
+    // Format: (relevant_count, irrelevant_count) -> feedback message
+    // ============================================================================
+    private Dictionary<(int, int), string> controlPhaseFeedback = new Dictionary<(int, int), string>()
     {
         { (3, 0), "The intelligence changed my mind on the certainty of the intelligence judgment." },
         { (3, 1), "Your intelligence helped me better understand the intelligence judgment." },
@@ -187,32 +243,128 @@ public class GameManager : MonoBehaviour
         { (0, 3), "I was not persuaded by your judgment" }
     };
 
+    // ============================================================================
+    // EXPERIMENTAL PHASE 1 FEEDBACK (Scenarios 14-26)
+    // Custom script for EACH scenario with decision context
+    // ============================================================================
+    private Dictionary<int, ExperimentalFeedback> experimentalPhase1Feedback = new Dictionary<int, ExperimentalFeedback>()
+    {
+        // SCENARIO 14: Edit the decision context and feedback text below
+        { 14, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Increasing intelligence gathering on the new ISIS leader. \n2. or implementing immediate security enhancements at potential targets.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident that I can increase intelligence gathering on the new ISIS leader.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 15: Edit the decision context and feedback text below
+        { 15, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Deploying additional resources to monitor the situation. \n2. or waiting for more intelligence before taking action.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in deploying additional resources to monitor the situation.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 16: Edit the decision context and feedback text below
+        { 16, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Initiating diplomatic interventions. \n2. or preparing military contingency plans.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in initiating diplomatic interventions.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 17: Edit the decision context and feedback text below
+        { 17, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Increasing surveillance operations. \n2. or implementing defensive security measures.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in increasing surveillance operations.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 18: Edit the decision context and feedback text below
+        { 18, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Allocating resources to counter the threat. \n2. or focusing on intelligence collection for better assessment.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in allocating resources to counter the threat.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 19: Edit the decision context and feedback text below
+        { 19, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Coordinating with regional partners. \n2. or conducting independent operations.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in coordinating with regional partners.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 20: Edit the decision context and feedback text below
+        { 20, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Implementing preventive measures. \n2. or maintaining current security posture.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in implementing preventive measures.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 21: Edit the decision context and feedback text below
+        { 21, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Escalating security protocols. \n2. or gathering more intelligence before acting.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in escalating security protocols.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 22: Edit the decision context and feedback text below
+        { 22, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Increasing cyber defense measures. \n2. or focusing on physical security enhancements.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in increasing cyber defense measures.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 23: Edit the decision context and feedback text below
+        { 23, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Deploying counterintelligence operations. \n2. or strengthening existing intelligence networks.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in deploying counterintelligence operations.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 24: Edit the decision context and feedback text below
+        { 24, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Initiating crisis response protocols. \n2. or conducting further threat assessment.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in initiating crisis response protocols.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 25: Edit the decision context and feedback text below
+        { 25, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Activating emergency response teams. \n2. or continuing monitoring operations.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in activating emergency response teams.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )},
+        
+        // SCENARIO 26: Edit the decision context and feedback text below
+        { 26, new ExperimentalFeedback(
+            decisionContext: "I needed information that would help me to decide between either: \n1. Authorizing operational interventions. \n2. or maintaining surveillance without direct action.",
+            highConfidenceFeedback: "Based on your intelligence I am very confident in authorizing operational interventions.",
+            lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain on how to interpret the intelligence judgement."
+        )}
+    };
+
     private int currentScenarioIndex = 0;
     private int scenarioNumber = 1;
-    private float totalTime = 180f;
     private float timeRemaining;
     private bool isTimerRunning = false;
+    
+    private Dictionary<(int, int), string> GetCurrentFeedbackMessages()
+    {
+        return controlPhaseFeedback;
+    }
     private float scenarioStartTime;
-    private int[] selectedPoints = new int[3] { -1, -1, -1 }; // Initialize with -1 to indicate no selection
-    private int totalSavedPoints = 0; // Track total saved points across all scenarios
+    private int[] selectedPoints = new int[3] { -1, -1, -1 };
+    private int totalSavedPoints = 0;
     private string csvFilePath;
 
     void Start()
     {
-        // Force windowed mode at 1920x1080
         Screen.fullScreen = false;
         Screen.SetResolution(1920, 1080, false);
 
-        // Set up save game path
         saveGamePath = Path.Combine(Application.persistentDataPath, "savedgame.dat");
         
-        // Load explanation data from CSV instead of hardcoded values
         LoadExplanationsFromCSV();
         
-        // Log that explanations were loaded
         Debug.Log($"Loaded explanation data for {scenarios.Length} scenarios from CSV");
-        
-        // Hide all game panels initially
         timerTextObject.SetActive(false);
         scenarioReadPanel.SetActive(false);
         scenarioPlayPanel.SetActive(false);
@@ -221,10 +373,8 @@ public class GameManager : MonoBehaviour
         feedbackPanel.SetActive(false);
         thankYouPanel.SetActive(false);
         
-        // Show welcome panel
         welcomePanel.SetActive(true);
         
-        // Set welcome message
         if (welcomeMessageText != null)
         {
             welcomeMessageText.text = "Review each Intelligence Judgment carefully.\n\n" +
@@ -232,16 +382,13 @@ public class GameManager : MonoBehaviour
                                     "Review Intelligence Items.\n\n" +
                                     "Send pertinent Intelligence Items to the Decision Maker.";
         }
-        
-        // Set up button listeners and colors
         if (startButton != null)
         {
             startButton.onClick.AddListener(StartQuiz);
             
-            // Set green hover color for start button
             ColorBlock startColors = startButton.colors;
-            startColors.highlightedColor = new Color(0.2f, 0.8f, 0.2f); // Green
-            startColors.pressedColor = new Color(0.1f, 0.7f, 0.1f); // Darker green
+            startColors.highlightedColor = new Color(0.2f, 0.8f, 0.2f);
+            startColors.pressedColor = new Color(0.1f, 0.7f, 0.1f);
             startButton.colors = startColors;
         }
         
@@ -249,14 +396,12 @@ public class GameManager : MonoBehaviour
         {
             quitButton.onClick.AddListener(QuitGame);
             
-            // Set red hover color for quit button
             ColorBlock quitColors = quitButton.colors;
-            quitColors.highlightedColor = new Color(0.8f, 0.2f, 0.2f); // Red
-            quitColors.pressedColor = new Color(0.7f, 0.1f, 0.1f); // Darker red
+            quitColors.highlightedColor = new Color(0.8f, 0.2f, 0.2f);
+            quitColors.pressedColor = new Color(0.7f, 0.1f, 0.1f);
             quitButton.colors = quitColors;
         }
         
-        // Set hover colors for all point selection buttons
         SetButtonHoverColor(humint0ptButton);
         SetButtonHoverColor(humint1ptButton);
         SetButtonHoverColor(humint2ptButton);
@@ -267,47 +412,31 @@ public class GameManager : MonoBehaviour
         SetButtonHoverColor(sigint1ptButton);
         SetButtonHoverColor(sigint2ptButton);
         
-        // Set hover color for next button in scenario explanation page
         SetButtonHoverColor(nextButtonExplanation);
-        
-        // Set hover color for final submit button in review panel
         SetButtonHoverColor(finalSubmitButton);
-        
-        // Set hover color for next scenario button in feedback panel
         SetButtonHoverColor(nextScenarioButton);
         
         if (scenarioQuitButton != null)
         {
             scenarioQuitButton.onClick.AddListener(QuitGame);
             
-            // Set red hover color for the scenario quit button
             ColorBlock scenarioQuitColors = scenarioQuitButton.colors;
-            scenarioQuitColors.highlightedColor = new Color(0.8f, 0.2f, 0.2f); // Red
-            scenarioQuitColors.pressedColor = new Color(0.7f, 0.1f, 0.1f); // Darker red
+            scenarioQuitColors.highlightedColor = new Color(0.8f, 0.2f, 0.2f);
+            scenarioQuitColors.pressedColor = new Color(0.7f, 0.1f, 0.1f);
             scenarioQuitButton.colors = scenarioQuitColors;
         }
         
-        // Find and set green hover color for the next button in scenario read panel
         Button nextButton = scenarioReadPanel.GetComponentInChildren<Button>();
         if (nextButton != null && nextButton != scenarioQuitButton)
         {
-            // Add click event listener for the next button
             nextButton.onClick.AddListener(OnScenarioReadNext);
             
-            // Set green hover color
             ColorBlock nextColors = nextButton.colors;
-            nextColors.highlightedColor = new Color(0.2f, 0.8f, 0.2f); // Green
-            nextColors.pressedColor = new Color(0.1f, 0.7f, 0.1f); // Darker green
+            nextColors.highlightedColor = new Color(0.2f, 0.8f, 0.2f);
+            nextColors.pressedColor = new Color(0.1f, 0.7f, 0.1f);
             nextButton.colors = nextColors;
-            
-            Debug.Log("Added click listener to scenario read panel next button");
-        }
-        else
-        {
-            Debug.LogWarning("Could not find next button in scenario read panel");
         }
         
-        // Setup tile selection tracking
         SelectableTile[] tiles = {
             sendTile1_1pt, sendTile1_2pt, sendTile2_1pt, sendTile2_2pt, sendTile3_1pt, sendTile3_2pt,
             reviewTile1_1pt, reviewTile1_2pt, reviewTile2_1pt, reviewTile2_2pt, reviewTile3_1pt, reviewTile3_2pt
@@ -318,71 +447,43 @@ public class GameManager : MonoBehaviour
             tile.OnTileSelectionChanged += OnTileSelectionChanged;
         }
 
-        // Hide next explanation button initially
         if (nextButtonExplanation != null)
             nextButtonExplanation.gameObject.SetActive(false);
 
-        // Add listeners for all HUMINT buttons
         humint1ptButton.onClick.AddListener(() => SelectOption(0, 1));
         humint2ptButton.onClick.AddListener(() => SelectOption(0, 2));
         if (humint0ptButton != null) {
-            Debug.Log("HUMINT 0pt button found - adding listener");
-            humint0ptButton.onClick.AddListener(() => {
-                Debug.Log("HUMINT 0pt button clicked");
-                SelectOption(0, 0);
-            });
-        } else {
-            Debug.LogError("HUMINT 0pt button is null in Inspector");
+            humint0ptButton.onClick.AddListener(() => SelectOption(0, 0));
         }
         
-        // Add listeners for all OSINT buttons
         osint1ptButton.onClick.AddListener(() => SelectOption(1, 1));
         osint2ptButton.onClick.AddListener(() => SelectOption(1, 2));
         if (osint0ptButton != null) {
-            Debug.Log("OSINT 0pt button found - adding listener");
-            osint0ptButton.onClick.AddListener(() => {
-                Debug.Log("OSINT 0pt button clicked");
-                SelectOption(1, 0);
-            });
-        } else {
-            Debug.LogError("OSINT 0pt button is null in Inspector");
+            osint0ptButton.onClick.AddListener(() => SelectOption(1, 0));
         }
         
-        // Add listeners for all SIGINT buttons
         sigint1ptButton.onClick.AddListener(() => SelectOption(2, 1));
         sigint2ptButton.onClick.AddListener(() => SelectOption(2, 2));
         if (sigint0ptButton != null) {
-            Debug.Log("SIGINT 0pt button found - adding listener");
-            sigint0ptButton.onClick.AddListener(() => {
-                Debug.Log("SIGINT 0pt button clicked");
-                SelectOption(2, 0);
-            });
-        } else {
-            Debug.LogError("SIGINT 0pt button is null in Inspector");
+            sigint0ptButton.onClick.AddListener(() => SelectOption(2, 0));
         }
         nextButtonExplanation.onClick.AddListener(OnNextExplanation);
         finalSubmitButton.onClick.AddListener(OnFinalSubmit);
         nextScenarioButton.onClick.AddListener(LoadNextScenario);
 
 
-     // Create empty dictionaries for each scenario
-// These will be populated from CSV in the LoadExplanationsFromCSV method
 for (int i = 0; i < scenarios.Length; i++) {
     scenarioExplanations.Add(new Dictionary<string, ExplanationData>());
 }
 
-        // Generate a simple sequential participant ID
         if (string.IsNullOrEmpty(participantID))
         {
-            // Get the last participant number from PlayerPrefs and increment it
             int lastNumber = PlayerPrefs.GetInt("LastParticipantNumber", 0);
             int newNumber = lastNumber + 1;
             
-            // Save the new number for next session
             PlayerPrefs.SetInt("LastParticipantNumber", newNumber);
             PlayerPrefs.Save();
             
-            // Format as 3-digit number (001, 002, etc.)
             participantNumber = newNumber.ToString("D3");
             participantID = participantNumber;
             Debug.Log($"Created participant ID: {participantID}");
@@ -391,8 +492,6 @@ for (int i = 0; i < scenarios.Length; i++) {
         string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
         csvFilePath = Path.Combine(Application.persistentDataPath, $"Participant_{participantNumber}_{timestamp}.csv");
         Debug.Log($"CSV file created at: {csvFilePath}");
-        
-        // Include participant ID in first row of CSV file
         File.WriteAllText(csvFilePath, $"ParticipantID: {participantID}\n");
         File.AppendAllText(csvFilePath, "ScenarioNumber,ScenarioText,Explanation_Selected,Explanation_TimeStamp,Explanation_TimeTaken_sec,ExplanationSelectionDetails,Review_Selected,Review_TimeStamp,Review_TimeTaken_sec,ReviewSelectionDetails,UsedPoints,SavedPoints,TotalTimeTaken_sec,CompletionTimeStamp,FeedbackGiven,TotalSavedPoints\n");
     }
@@ -1128,35 +1227,18 @@ for (int i = 0; i < scenarios.Length; i++) {
         // Set the selected button to green and reset others
         HighlightSelectedButton(baseIndex, points);
 
-        // Debug log for troubleshooting
-        Debug.Log($"Selected option: Base {baseIndex}, Points {points}");
-        Debug.Log($"Current selections: HUMINT={selectedPoints[0]}, OSINT={selectedPoints[1]}, SIGINT={selectedPoints[2]}");
 
-        // Check if all three categories have been selected (including 0pt options)
         if (selectedPoints[0] != -1 && selectedPoints[1] != -1 && selectedPoints[2] != -1)
         {
-            Debug.Log("All categories selected, showing explanations...");
-            
-            // Keep the timer running when showing explanations
-            // This ensures time pressure continues throughout the entire scenario
-            
-            // CRITICAL: First show the explanation panel
             scenarioPlayPanel.SetActive(false);
             scenarioExplanationPanel.SetActive(true);
             
-            // Then ensure the next button is explicitly visible and interactable
             if (nextButtonExplanation != null)
             {
                 nextButtonExplanation.gameObject.SetActive(true);
                 nextButtonExplanation.interactable = true;
-                Debug.Log("Next button activated");
-            }
-            else
-            {
-                Debug.LogError("Next button is null! Check Inspector references");
             }
             
-            // Now populate the explanation panel based on selections
             ShowExplanations();
         }
     }
@@ -1236,18 +1318,14 @@ for (int i = 0; i < scenarios.Length; i++) {
         bool allZeros = (selectedPoints[0] == 0 && selectedPoints[1] == 0 && selectedPoints[2] == 0);
         Debug.Log($"All zeros selection: {allZeros}");
         
-        // Only show tiles if we're not in the all-zeros case
         if (!allZeros)
         {
-            // Process each base normally if points were spent
             ShowTilesForBase(0, sendTile1_1pt, sendTile1_2pt, "1_1", "1_2", currentMap);
             ShowTilesForBase(1, sendTile2_1pt, sendTile2_2pt, "2_1", "2_2", currentMap);
             ShowTilesForBase(2, sendTile3_1pt, sendTile3_2pt, "3_1", "3_2", currentMap);
         }
         else
         {
-            // In all-zeros case, make sure all tiles are inactive
-            // This is redundant with ResetAllTiles but ensures nothing is shown
             sendTile1_1pt.gameObject.SetActive(false);
             sendTile1_2pt.gameObject.SetActive(false);
             sendTile2_1pt.gameObject.SetActive(false);
@@ -1256,20 +1334,11 @@ for (int i = 0; i < scenarios.Length; i++) {
             sendTile3_2pt.gameObject.SetActive(false);
         }
         
-        // Always make sure the next button is enabled and visible
         if (nextButtonExplanation != null)
         {
             nextButtonExplanation.gameObject.SetActive(true);
             nextButtonExplanation.interactable = true;
         }
-        else
-        {
-            Debug.LogError("Next button is not assigned in the Inspector!");
-        }
-        
-        // Debug logs to help troubleshoot
-        Debug.Log($"ShowExplanations called - Points: {selectedPoints[0]}, {selectedPoints[1]}, {selectedPoints[2]}");
-        Debug.Log($"Explanation panel active: {scenarioExplanationPanel.activeSelf}");
     }
 
     void ShowTilesForBase(int baseIndex, SelectableTile tile1, SelectableTile tile2, string key1, string key2, Dictionary<string, ExplanationData> map)
@@ -1287,59 +1356,41 @@ for (int i = 0; i < scenarios.Length; i++) {
         
         if (points == 1)
         {
-            // Randomly choose between relevant and irrelevant information
             bool useRelevantInfo = UnityEngine.Random.value < 0.5f;
             string keyToUse = useRelevantInfo ? key1 : key2;
             
-            // Always use the top tile position for visual consistency
-            // But the content is still randomly selected
             tile1.SetText(map[keyToUse].text);
             tile1.gameObject.SetActive(true);
             tileDataMap[tile1] = map[keyToUse];
-            
-            // Make sure the bottom tile is inactive
             tile2.gameObject.SetActive(false);
-            
-            Debug.Log($"Selected {(useRelevantInfo ? "relevant" : "irrelevant")} info for 1pt option, base {baseIndex}");
-            
-            // We don't pre-select tiles, user must click to select them
         }
         else if (points == 2)
         {
-            // Randomize true/false (relevant/irrelevant) position for 2pt selections
             bool trueOnTop = UnityEngine.Random.value < 0.5f;
             
             if (trueOnTop) {
-                // Relevant info on top tile, irrelevant on bottom
                 tile1.SetText(map[key1].text);
                 tile2.SetText(map[key2].text);
                 tile1.gameObject.SetActive(true);
                 tile2.gameObject.SetActive(true);
                 tileDataMap[tile1] = map[key1];
                 tileDataMap[tile2] = map[key2];
-                Debug.Log($"Base {baseIndex}: Relevant info on TOP tile");
             } else {
-                // Relevant info on bottom tile, irrelevant on top
                 tile1.SetText(map[key2].text);
                 tile2.SetText(map[key1].text);
                 tile1.gameObject.SetActive(true);
                 tile2.gameObject.SetActive(true);
                 tileDataMap[tile1] = map[key2];
                 tileDataMap[tile2] = map[key1];
-                Debug.Log($"Base {baseIndex}: Relevant info on BOTTOM tile");
             }
-            
-            // We don't pre-select tiles, user must click to select them
         }
         else if (points == 0)
         {
-            // When 0pt is selected, no tiles are shown for this base question
             tile1.gameObject.SetActive(false);
             tile2.gameObject.SetActive(false);
         }
         else
         {
-            // Default case for uninitialized selections (-1)
             tile1.gameObject.SetActive(false);
             tile2.gameObject.SetActive(false);
         }
@@ -1355,78 +1406,44 @@ for (int i = 0; i < scenarios.Length; i++) {
             return;
         }
         
-        // Check which panel is active to determine which dictionary to update
         if (scenarioExplanationPanel.activeSelf)
         {
-            // Only track selections, not deselections
             if (isSelected)
             {
-                // For explanation panel, track time since explanation panel was shown
                 explanationSelectionTimes[tileText] = Time.time - explanationPanelStartTime;
-                Debug.Log($"Explanation tile selected: {tileText} at {explanationSelectionTimes[tileText]:F2}s");
                 
-                // Also add it directly to the selections list to ensure consistency
                 if (!explanationSelections.Contains(tileText))
                 {
                     explanationSelections.Add(tileText);
-                    Debug.Log($"Added {tileText} to explanation selections");
                 }
             }
             else
             {
-                // If deselected, remove from our tracking
                 explanationSelections.Remove(tileText);
                 explanationSelectionTimes.Remove(tileText);
-                Debug.Log($"Removed {tileText} from explanation selections");
             }
         }
         else if (reviewPanel.activeSelf)
         {
-            // Only track selections, not deselections
             if (isSelected)
             {
-                // For review panel, track time since review panel was shown
                 reviewSelectionTimes[tileText] = Time.time - reviewStartTime;
-                Debug.Log($"Review tile selected: {tileText} at {reviewSelectionTimes[tileText]:F2}s");
             }
             else
             {
-                // If deselected, remove from our tracking
                 reviewSelectionTimes.Remove(tileText);
-                Debug.Log($"Removed {tileText} from review selection times");
             }
         }
     }
     
     void OnNextExplanation()
     {
-        // Play button click sound
         ButtonSoundManager.PlaySound();
-
-        // We don't clear explanationSelections here as they're already tracked via OnTileSelectionChanged
-        // This ensures we maintain the user's actual selections
         
-        // Check if we have any active tiles to collect selections from
         bool allZeros = (selectedPoints[0] == 0 && selectedPoints[1] == 0 && selectedPoints[2] == 0);
         
-        // Debug log the explanation selections (already tracked through tile selection events)
-        Debug.Log($"Moving to review panel with {explanationSelections.Count} explanation selections:");
-        foreach (var selection in explanationSelections)
-        {
-            Debug.Log($"  - {selection}");
-        }
-        
-        Debug.Log($"Explanation selections collected: {explanationSelections.Count}");
-        foreach (var exp in explanationSelections)
-        {
-            Debug.Log($"  - {exp} ({explanationSelectionTimes[exp]:F2}s)");
-        }
-        
-        // Check if we've run out of time while in explanation panel
         if (timeRemaining <= 0)
         {
-            // Skip to next scenario
-            Debug.Log("Time ran out during explanation - skipping to next scenario");
             string defaultFeedback = "Time expired for this scenario.";
             RecordScenarioResults(defaultFeedback);
             LoadNextScenario();
@@ -1440,7 +1457,6 @@ for (int i = 0; i < scenarios.Length; i++) {
         if (timerTextObject != null)
             timerTextObject.SetActive(true);
 
-        // Handle sync of review tiles
         if (!allZeros)
         {
             SyncReviewTile(sendTile1_1pt, reviewTile1_1pt);
@@ -1450,13 +1466,7 @@ for (int i = 0; i < scenarios.Length; i++) {
             SyncReviewTile(sendTile3_1pt, reviewTile3_1pt);
             SyncReviewTile(sendTile3_2pt, reviewTile3_2pt);
         }
-        else
-        {
-            // All zeros case - no tiles to show in review
-            Debug.Log("All 0pt options selected - no tiles to review");
-        }
 
-        // Start timing the review phase
         reviewStartTime = Time.time;
     }
     
@@ -1466,21 +1476,15 @@ for (int i = 0; i < scenarios.Length; i++) {
         {
             string tileText = sourceTile.GetText();
             reviewTile.SetText(tileText);
-            
-            // Copy the selected state from explanation panel to review panel
-            // This allows users to see their initial selections in the review panel
             reviewTile.SetSelected(sourceTile.IsSelected());
-            
             reviewTile.gameObject.SetActive(true);
             tileDataMap[reviewTile] = tileDataMap[sourceTile];
             
-            // Track the selections in review panel based on explanation panel selections
             if (sourceTile.IsSelected())
             {
-                // Make sure we track it in review selections if user doesn't change it
                 if (!reviewSelectionTimes.ContainsKey(tileText))
                 {
-                    reviewSelectionTimes[tileText] = 0.1f; // Default value will be replaced if changed later
+                    reviewSelectionTimes[tileText] = 0.1f;
                 }
             }
         }
@@ -1490,64 +1494,44 @@ for (int i = 0; i < scenarios.Length; i++) {
         }
     }
 
-    // Helper method for recording scenario results data to CSV
     void FinishRecordingResults(float totalTimeTaken, int used, int saved, string feedback)
     {
-        // Use a separate list for review selections only, but keep the class-level explanationSelections
         List<string> reviewSelections = new();
-
         float reviewTimeTaken = reviewStartTime > 0 ? Time.time - reviewStartTime : 0;
         
-        // Debug what selections we already have from explanation panel
-        Debug.Log($"Explanation selections at submit time: {explanationSelections.Count}");
-        foreach (var exp in explanationSelections)
-        {
-            Debug.Log($"  - {exp} ({(explanationSelectionTimes.ContainsKey(exp) ? explanationSelectionTimes[exp].ToString("F2") : "unknown")} seconds)");
-        }
-        
-        // Ensure we collect ALL review selections
-        // Go through ALL tiles in the review panel, not just the ones in tileDataMap
         SelectableTile[] reviewTiles = {
             reviewTile1_1pt, reviewTile1_2pt, reviewTile2_1pt, reviewTile2_2pt, reviewTile3_1pt, reviewTile3_2pt
         };
         
         foreach (var tile in reviewTiles)
         {
-            // Only process active and selected tiles
             if (tile.gameObject.activeSelf && tile.IsSelected())
             {
                 string reviewText = tile.GetText();
                 if (!string.IsNullOrEmpty(reviewText))
                 {
-                    // Add to our collection regardless of whether it's already there
                     if (!reviewSelections.Contains(reviewText))
                     {
                         reviewSelections.Add(reviewText);
-                        Debug.Log($"Added review selection: {reviewText}");
                     }
                     
-                    // Make sure we have timing data
                     if (!reviewSelectionTimes.ContainsKey(reviewText))
                     {
                         reviewSelectionTimes[reviewText] = Time.time - reviewStartTime;
-                        Debug.Log($"Added timing for review selection: {reviewText} at {reviewSelectionTimes[reviewText]:F2} seconds");
                     }
                 }
             }
         }
         
-        // Also look through tileDataMap for any we might have missed
         foreach (var tile in tileDataMap.Keys)
         {
-            if (tile.IsSelected() && tile.transform.parent.name.Contains("reviewTile"))  // Review panel
+            if (tile.IsSelected() && tile.transform.parent.name.Contains("reviewTile"))
             {
                 string reviewText = tile.GetText();
                 if (!string.IsNullOrEmpty(reviewText) && !reviewSelections.Contains(reviewText))
                 {
                     reviewSelections.Add(reviewText);
-                    Debug.Log($"Added additional review selection: {reviewText}");
                     
-                    // Only add timing if not already tracked
                     if (!reviewSelectionTimes.ContainsKey(reviewText))
                     {
                         reviewSelectionTimes[reviewText] = Time.time - reviewStartTime;
@@ -1557,19 +1541,13 @@ for (int i = 0; i < scenarios.Length; i++) {
         }
 
         string timestamp = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
         TimeSpan totalSpan = TimeSpan.FromSeconds(totalTimeTaken);
         string totalTimeFormatted = string.Format("{0:D2}:{1:D2}.{2:D3}",
             totalSpan.Minutes, totalSpan.Seconds, totalSpan.Milliseconds);
-
-        // Format time remaining as "MM:SS format"
         string explanationTimeLeft = string.Format("{0:D2}:{1:D2} (min:sec)",
             Mathf.FloorToInt(timeRemaining / 60), Mathf.FloorToInt(timeRemaining % 60));
-            
-        // Current timestamp when selections are submitted in review panel
         string reviewTimeStamp = DateTime.Now.ToString("HH:mm:ss");
         
-        // Ensure we have detailed explanation data for CSV - ONLY for tiles actually selected by user
         string explanationDetailsStr = "";
         if (explanationSelections.Count > 0)
         {
@@ -1583,7 +1561,6 @@ for (int i = 0; i < scenarios.Length; i++) {
             explanationDetailsStr = explanationDetailsStr.TrimEnd(';');
         }
         
-        // Ensure we have detailed review data for CSV - ONLY for tiles actually selected by user
         string reviewDetailsStr = "";
         if (reviewSelections.Count > 0)
         {
@@ -1596,10 +1573,6 @@ for (int i = 0; i < scenarios.Length; i++) {
             }
             reviewDetailsStr = reviewDetailsStr.TrimEnd(';');
         }
-        
-        // Ensure we log the selections to help with debugging
-        Debug.Log($"CSV output - Explanation: {string.Join(" | ", explanationSelections)}");
-        Debug.Log($"CSV output - Review: {string.Join(" | ", reviewSelections)}");
         
         string row = $"{scenarioNumber},\"{scenarios[currentScenarioIndex]}\",\"{string.Join(" | ", explanationSelections)}\"," +
                      $"\"{explanationTimeLeft}\",{totalTimeTaken - reviewTimeTaken:F2},\"{explanationDetailsStr}\"," +
@@ -1624,7 +1597,6 @@ for (int i = 0; i < scenarios.Length; i++) {
         float scenarioEndTime = Time.time;
         float totalTimeTaken = scenarioEndTime - scenarioStartTime;
 
-        // Calculate points properly for 0pt options
         int used = 0;
         for (int i = 0; i < selectedPoints.Length; i++)
         {
@@ -1634,18 +1606,13 @@ for (int i = 0; i < scenarios.Length; i++) {
             }
         }
         int saved = 6 - used;
-        
-        // Add saved points from this scenario to the total saved points
         totalSavedPoints += saved;
         
-        // Update UI with the new total
         if (totalSavedPointsText != null)
         {
             totalSavedPointsText.text = $"Total Saved: {totalSavedPoints}";
         }
-        Debug.Log($"Added {saved} points to total. New total: {totalSavedPoints}");
         
-        // Call the rest of the recording logic with the provided feedback message
         FinishRecordingResults(totalTimeTaken, used, saved, feedbackMessage);
     }
     
@@ -1653,17 +1620,14 @@ for (int i = 0; i < scenarios.Length; i++) {
     {
         reviewPanel.SetActive(false);
         
-        // Calculate feedback message based ONLY on review panel selections
         int relevant = 0, irrelevant = 0;
         
-        // Create an array of only the review panel tiles
         SelectableTile[] reviewTiles = {
             reviewTile1_1pt, reviewTile1_2pt,
             reviewTile2_1pt, reviewTile2_2pt,
             reviewTile3_1pt, reviewTile3_2pt
         };
         
-        // Count only the selected review tiles
         foreach (var tile in reviewTiles)
         {
             if (tile != null && tile.IsSelected() && tileDataMap.ContainsKey(tile))
@@ -1673,31 +1637,59 @@ for (int i = 0; i < scenarios.Length; i++) {
             }
         }
         
-        int cappedRelevant = Mathf.Clamp(relevant, 0, 3);
-        int cappedIrrelevant = Mathf.Clamp(irrelevant, 0, 3);
+        string feedback;
         
-        string feedback = feedbackMessages.TryGetValue((cappedRelevant, cappedIrrelevant), out var msg)
-            ? msg
-            : "Your report has been received.";
+        // Determine which phase we're in and generate appropriate feedback
+        if (scenarioNumber <= controlPhaseEnd)
+        {
+            // CONTROL PHASE (Scenarios 1-13): Use generic feedback
+            int cappedRelevant = Mathf.Clamp(relevant, 0, 3);
+            int cappedIrrelevant = Mathf.Clamp(irrelevant, 0, 3);
+            feedback = controlPhaseFeedback.TryGetValue((cappedRelevant, cappedIrrelevant), out var msg)
+                ? msg : "Your report has been received.";
+        }
+        else if (scenarioNumber <= experimentalPhase1End)
+        {
+            // EXPERIMENTAL PHASE 1 (Scenarios 14-26): Use custom per-scenario feedback
+            if (experimentalPhase1Feedback.ContainsKey(scenarioNumber))
+            {
+                ExperimentalFeedback expFeedback = experimentalPhase1Feedback[scenarioNumber];
+                
+                // Determine confidence based on relevant/irrelevant ratio
+                bool highConfidence = relevant > irrelevant;
+                
+                // Build the feedback with decision context
+                feedback = expFeedback.decisionContext + "\n\n" + 
+                    (highConfidence ? expFeedback.highConfidenceFeedback : expFeedback.lowConfidenceFeedback);
+            }
+            else
+            {
+                feedback = "Your report has been received.";
+            }
+        }
+        else
+        {
+            // EXPERIMENTAL PHASE 2 (Scenarios 27-39): Same as Control Phase
+            int cappedRelevant = Mathf.Clamp(relevant, 0, 3);
+            int cappedIrrelevant = Mathf.Clamp(irrelevant, 0, 3);
+            feedback = controlPhaseFeedback.TryGetValue((cappedRelevant, cappedIrrelevant), out var msg)
+                ? msg : "Your report has been received.";
+        }
         
-        // Show the waiting panel
         if (waitingPanel != null)
         {
-            // Make sure the panel is dark if it's not already
             Image panelImage = waitingPanel.GetComponent<Image>();
             if (panelImage != null)
             {
-                panelImage.color = new Color(0.1f, 0.1f, 0.1f, 1.0f); // Very dark gray, fully opaque
+                panelImage.color = new Color(0.1f, 0.1f, 0.1f, 1.0f);
             }
             
-            // Get or add LoadingDotsAnimation component
             LoadingDotsAnimation dotsAnimation = waitingPanel.GetComponent<LoadingDotsAnimation>();
             if (dotsAnimation == null)
             {
                 dotsAnimation = waitingPanel.AddComponent<LoadingDotsAnimation>();
             }
             
-            // Configure the animation
             if (dotsAnimation != null && waitingMessageText != null)
             {
                 dotsAnimation.dotsText = waitingMessageText;
@@ -1706,45 +1698,21 @@ for (int i = 0; i < scenarios.Length; i++) {
                 dotsAnimation.maxDots = 3;
             }
             
-            // Hide the timer - we don't need it during the waiting period
             timerTextObject.SetActive(false);
-            
-            // Show the waiting panel
             waitingPanel.SetActive(true);
-            
-            // Start a coroutine to wait 5 seconds before showing feedback
             StartCoroutine(ShowFeedbackAfterDelay(feedback, 5.0f));
         }
         else
         {
-            // Fallback if waiting panel is not set up
             RecordScenarioResults(feedback);
         }
     }
     
-    // Coroutine to show feedback after a delay
     private System.Collections.IEnumerator ShowFeedbackAfterDelay(string feedback, float delayInSeconds)
     {
-        // Wait for the specified time
         yield return new WaitForSeconds(delayInSeconds);
-        
-        // Hide the waiting panel
         waitingPanel.SetActive(false);
-        
-        // Check if we're at scenario 21 or beyond - Special intervention
-        if (scenarioNumber >= 21) 
-        {
-            // Show the DM speak panel instead of normal feedback
-            ShowDMSpeakPanel();
-            
-            // Still record the results, but don't show the feedback panel
-            RecordResultsWithoutFeedback(feedback);
-        }
-        else
-        {
-            // Normal case - Record the results and show the feedback panel
-            RecordScenarioResults(feedback);
-        }
+        RecordScenarioResults(feedback);
     }
 
     // Show special DM Speak panel with animation after 21 scenarios

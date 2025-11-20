@@ -1,0 +1,206 @@
+================================================================================
+CARLOS QUIZ GAME - EDITING GUIDE
+================================================================================
+
+This guide shows you exactly WHERE and HOW to edit the game settings.
+
+================================================================================
+OVERVIEW - THREE PHASE SYSTEM
+================================================================================
+
+The game now has 39 scenarios divided into THREE PHASES:
+
+1. CONTROL PHASE (Scenarios 1-13)
+   - Generic feedback based on relevant/irrelevant intelligence
+   
+2. EXPERIMENTAL PHASE 1 (Scenarios 14-26)
+   - Custom per-scenario feedback with decision context
+   - Each scenario has unique feedback text
+   
+3. EXPERIMENTAL PHASE 2 (Scenarios 27-39)
+   - Same as Control Phase (generic feedback)
+
+================================================================================
+HOW TO EDIT SETTINGS
+================================================================================
+
+All editable settings are in ONE file:
+    Assets/Scripts/GameManager.cs
+
+Open this file in Visual Studio or any text editor.
+
+--------------------------------------------------------------------------------
+1. TIMER SETTING
+--------------------------------------------------------------------------------
+
+Location: Line ~171
+
+To change how long each scenario lasts:
+
+    private float totalTime = 180f;
+
+Examples:
+    180f  = 3 minutes
+    300f  = 5 minutes
+    120f  = 2 minutes
+    240f  = 4 minutes
+
+--------------------------------------------------------------------------------
+2. PHASE BOUNDARIES
+--------------------------------------------------------------------------------
+
+Location: Lines ~174-176
+
+To change how many scenarios in each phase:
+
+    private int controlPhaseEnd = 13;           // Control Phase ends at scenario 13
+    private int experimentalPhase1End = 26;     // Experimental Phase 1 ends at scenario 26
+    // Experimental Phase 2: Scenarios 27-39
+
+Example: If you want Control Phase to be 10 scenarios:
+    private int controlPhaseEnd = 10;           // Scenarios 1-10
+    private int experimentalPhase1End = 23;     // Scenarios 11-23
+    // Experimental Phase 2: Scenarios 24-39
+
+NOTE: Total should always equal 39 scenarios
+
+--------------------------------------------------------------------------------
+3. CONTROL PHASE FEEDBACK (Scenarios 1-13 and 27-39)
+--------------------------------------------------------------------------------
+
+Location: Lines ~183-201
+
+This is generic feedback based on how many relevant/irrelevant items selected.
+
+Format: (relevant_count, irrelevant_count) -> feedback message
+
+Example to edit:
+
+    { (3, 0), "The intelligence changed my mind on the certainty of the intelligence judgment." },
+
+Change to:
+
+    { (3, 0), "Your new custom feedback message here." },
+
+All possible combinations:
+    (3, 0) = 3 relevant, 0 irrelevant
+    (3, 1) = 3 relevant, 1 irrelevant
+    (2, 0) = 2 relevant, 0 irrelevant
+    (0, 3) = 0 relevant, 3 irrelevant
+    ...etc
+
+--------------------------------------------------------------------------------
+4. EXPERIMENTAL PHASE 1 FEEDBACK (Scenarios 14-26)
+--------------------------------------------------------------------------------
+
+Location: Lines ~207-299
+
+Each scenario has THREE parts you can edit:
+
+    { 14, new ExperimentalFeedback(
+        decisionContext: "I needed information that would help me to decide between either: \n1. Option A. \n2. or Option B.",
+        highConfidenceFeedback: "Based on your intelligence I am very confident that I can do Option A.",
+        lowConfidenceFeedback: "The report you sent had some distractions that made me uncertain."
+    )},
+
+To edit scenario 14:
+    - Change the NUMBER (14) to target different scenario
+    - Change "decisionContext" - what decision the DM needs to make
+    - Change "highConfidenceFeedback" - shown when more relevant items selected
+    - Change "lowConfidenceFeedback" - shown when more irrelevant items selected
+
+Example:
+
+    { 14, new ExperimentalFeedback(
+        decisionContext: "I needed to decide: \n1. Deploy forces immediately. \n2. or Wait for more intel.",
+        highConfidenceFeedback: "Your intel gives me confidence to deploy forces now.",
+        lowConfidenceFeedback: "Your report had conflicting information that made me hesitant."
+    )},
+
+IMPORTANT: Keep all the curly braces { }, commas, and semicolons exactly as they are!
+
+================================================================================
+TESTING YOUR CHANGES
+================================================================================
+
+1. Save the GameManager.cs file
+2. Open Unity
+3. Let Unity recompile (wait for the bottom-right to stop spinning)
+4. Click Play button to test
+
+If you get errors:
+    - Check that all text is inside quotes "like this"
+    - Check that all commas are in place
+    - Check that curly braces { } match
+
+================================================================================
+COMMON EDITING MISTAKES TO AVOID
+================================================================================
+
+❌ WRONG: Missing comma
+    { 14, new ExperimentalFeedback(
+        decisionContext: "Text here"
+        highConfidenceFeedback: "Text here"  // Missing comma!
+    )}
+
+✓ CORRECT:
+    { 14, new ExperimentalFeedback(
+        decisionContext: "Text here",        // Comma here
+        highConfidenceFeedback: "Text here",  // Comma here
+        lowConfidenceFeedback: "Text here"    // No comma on last line
+    )}
+
+❌ WRONG: Missing quotes
+    decisionContext: I need to decide,  // Missing quotes around text
+
+✓ CORRECT:
+    decisionContext: "I need to decide",
+
+❌ WRONG: Breaking quotes with apostrophes
+    "I'm making a decision"  // Apostrophe breaks the string
+
+✓ CORRECT: Use backslash before apostrophe
+    "I'm making a decision"  // This works fine
+    OR
+    "I am making a decision"  // Avoid apostrophes
+
+================================================================================
+QUICK REFERENCE - WHAT YOU CAN EDIT
+================================================================================
+
+✓ Timer duration (line ~171)
+✓ Phase boundaries (lines ~174-176)
+✓ Control Phase feedback text (lines ~183-201)
+✓ Experimental Phase 1 feedback for each scenario (lines ~207-299)
+✓ Welcome screen text (search for "welcomeMessageText.text")
+
+✗ DO NOT change variable names (e.g., "totalTime", "controlPhaseEnd")
+✗ DO NOT remove semicolons or curly braces
+✗ DO NOT change line numbers - they shift as you edit
+
+================================================================================
+NEED HELP?
+================================================================================
+
+If you need to add MORE scenarios to Experimental Phase 1:
+
+1. Copy an existing scenario block (lines ~210-214)
+2. Paste it before the closing };
+3. Change the scenario number
+4. Edit the three text fields
+5. Make sure there's a comma after the closing )}
+
+Example:
+
+    // Copy this block...
+    { 26, new ExperimentalFeedback(
+        decisionContext: "Your text",
+        highConfidenceFeedback: "Your text",
+        lowConfidenceFeedback: "Your text"
+    )},  // Make sure this comma is here
+
+    // And paste it here to add scenario 27, 28, etc.
+
+================================================================================
+END OF GUIDE
+================================================================================
